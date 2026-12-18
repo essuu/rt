@@ -70,6 +70,9 @@ for my $queue (@$queues) {
 
 <td>
     <a href="<% $link_all->($queue) %>" title="<% $queue->{Description} %>"><% $queue->{Name} %></a>
+% if ( $queue->{Partial} ) {
+    <span class="queue-summary-partial" title="<% loc('Only the tickets you can see in this queue are counted') %>">*</span>
+% }
 </td>
 
 %   for my $status (@cur_statuses) {
@@ -82,6 +85,9 @@ for my $queue (@$queues) {
 </tbody>
 </table>
 </div>
+% }
+% if ( $has_partial ) {
+<p class="queue-summary-partial-note small text-muted"><&|/l&>* Only the tickets you can see are counted in marked queues.</&></p>
 % }
 <%INIT>
 my $build_search_link = sub {
@@ -145,18 +151,30 @@ my $data     = {};
 my $statuses = {};
 
 use RT::Report::Tickets;
-my $report = RT::Report::Tickets->new( RT->SystemUser );
-my $query =
-    ( $all_query ? "( $all_query ) AND " : '' ) . "(".
-    join(' OR ', map "Queue = ".$_->{Id}, @$queues)
-    .")";
-$query = 'id < 0' unless @$queues;
-$report->SetupGroupings( Query => $query, GroupBy => [qw(Status Queue)] );
 
-while ( my $entry = $report->Next ) {
-    $data->{ $entry->__Value("Queue") }->{ $entry->__Value("Status") }
-        = $entry->__Value('Id');
-    $statuses->{ $entry->__Value("Status") } = 1;
+# Queues marked Partial (see /Elements/QueueListPartialQueues) are counted
+# as the current user, so only the tickets they can see are included.
+# All other queues are counted in full, as the system user.
+my @full_queues    = grep { !$_->{Partial} } @$queues;
+my @partial_queues = grep { $_->{Partial} } @$queues;
+my $has_partial    = @partial_queues ? 1 : 0;
+
+for my $set ( [ RT->SystemUser, \@full_queues ], [ $session{'CurrentUser'}, \@partial_queues ] ) {
+    my ( $user, $set_queues ) = @$set;
+    next unless @$set_queues;
+
+    my $report = RT::Report::Tickets->new( $user );
+    my $query =
+        ( $all_query ? "( $all_query ) AND " : '' ) . "(".
+        join(' OR ', map "Queue = ".$_->{Id}, @$set_queues)
+        .")";
+    $report->SetupGroupings( Query => $query, GroupBy => [qw(Status Queue)] );
+
+    while ( my $entry = $report->Next ) {
+        $data->{ $entry->__Value("Queue") }->{ $entry->__Value("Status") }
+            = $entry->__Value('Id');
+        $statuses->{ $entry->__Value("Status") } = 1;
+    }
 }
 </%INIT>
 <%ARGS>

@@ -1849,6 +1849,9 @@ our %META;
     PreviewScripMessages => {
         Widget => '/Widgets/Form/Boolean',
     },
+    QueueListShowPartialQueues => {
+        Widget => '/Widgets/Form/Boolean',
+    },
     RecordOutgoingEmail => {
         Widget => '/Widgets/Form/Boolean',
     },

@@ -92,7 +92,14 @@ $m->callback(
     Unwanted        => $unwanted,
 );
 
-my @queues = grep { $right ? $_->CurrentUserHasRight($right) : 1 } @{$Queues->ItemsArrayRef};
+# With $QueueListShowPartialQueues, also offer the queues where the user
+# can see only some tickets, as the queue list shows them too.
+my %partial;
+if ( $right && $right eq 'ShowTicket' ) {
+    %partial = map { $_->{Id} => 1 } @{ $m->comp('/Elements/QueueListPartialQueues')->{objects} || [] };
+}
+
+my @queues = grep { $right ? ( $_->CurrentUserHasRight($right) || $partial{ $_->Id } ) : 1 } @{$Queues->ItemsArrayRef};
 
 if ($ARGS{'Save'}) {
     for my $queue (@queues) {

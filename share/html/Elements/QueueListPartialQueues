@@ -1,0 +1,125 @@
+%# BEGIN BPS TAGGED BLOCK {{{
+%#
+%# COPYRIGHT:
+%#
+%# This software is Copyright (c) 1996-2026 Best Practical Solutions, LLC
+%#                                          <sales@bestpractical.com>
+%#
+%# (Except where explicitly superseded by other copyright notices)
+%#
+%#
+%# LICENSE:
+%#
+%# This work is made available to you under the terms of Version 2 of
+%# the GNU General Public License. A copy of that license should have
+%# been provided with this software, but in any event can be snarfed
+%# from www.gnu.org.
+%#
+%# This work is distributed in the hope that it will be useful, but
+%# WITHOUT ANY WARRANTY; without even the implied warranty of
+%# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+%# General Public License for more details.
+%#
+%# You should have received a copy of the GNU General Public License
+%# along with this program; if not, write to the Free Software
+%# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+%# 02110-1301 or visit their web page on the internet at
+%# http://www.gnu.org/licenses/old-licenses/gpl-2.0.html.
+%#
+%#
+%# CONTRIBUTION SUBMISSION POLICY:
+%#
+%# (The following paragraph is not intended to limit the rights granted
+%# to you to modify and distribute this software under the terms of
+%# the GNU General Public License and is only of importance to you if
+%# you choose to contribute your changes and enhancements to the
+%# community by submitting them to Best Practical Solutions, LLC.)
+%#
+%# By intentionally submitting any modifications, corrections or
+%# derivatives to this work, or any other work intended for use with
+%# Request Tracker, to Best Practical Solutions, LLC, you confirm that
+%# you are the copyright holder for those contributions and you grant
+%# Best Practical Solutions,  LLC a nonexclusive, worldwide, irrevocable,
+%# royalty-free, perpetual, license to use, copy, create derivative
+%# works based on those contributions, and sublicense and distribute
+%# those contributions and any derivatives thereof.
+%#
+%# END BPS TAGGED BLOCK }}}
+<%INIT>
+# Queues the current user can see (SeeQueue) but where they have no
+# queue-wide ShowTicket right, and where some role (Requestor, Cc,
+# Owner, AdminCc or a custom role) has ShowTicket on the queue or
+# globally. The user may see some of their tickets through that role.
+#
+# Returns a hashref:
+#   objects => [ { Id, Name, Description, Lifecycle, Partial => 1 }, ... ]
+#   order   => [ ids of every queue the user can see, in queue order ]
+#
+# The result is cached in the session and refreshed with the other queue
+# caches (QueueCacheNeedsUpdate). Hidden queues (QueueList preferences)
+# are not filtered here.
+
+return {} unless RT->Config->Get('QueueListShowPartialQueues');
+
+my $cache_key = join '---', 'QueueListPartialQueues', $session{'CurrentUser'}->Id;
+my $needs_update = RT->System->QueueCacheNeedsUpdate;
+
+if ( $session{$cache_key}
+    && ( ref $session{$cache_key} ne 'HASH' || $session{$cache_key}{lastupdated} <= $needs_update ) )
+{
+    RT::Interface::Web::Session::Delete( Key => $cache_key );
+}
+
+unless ( $session{$cache_key} ) {
+    my ( $role_global, %role_queue );
+    my $acl = RT::ACL->new( RT->SystemUser );
+    $acl->Limit( FIELD => 'RightName', VALUE => 'ShowTicket' );
+    $acl->Limit( FIELD => 'PrincipalType', OPERATOR => '!=', VALUE => 'Group' );
+    my $principals = $acl->Join(
+        ALIAS1 => 'main',
+        FIELD1 => 'PrincipalId',
+        TABLE2 => 'Principals',
+        FIELD2 => 'id',
+    );
+    $acl->Limit( ALIAS => $principals, FIELD => 'Disabled', VALUE => 0 );
+    while ( my $ace = $acl->Next ) {
+        my $type = $ace->__Value('ObjectType');
+        if ( $type eq 'RT::System' ) {
+            $role_global = 1;
+        }
+        elsif ( $type eq 'RT::Queue' ) {
+            $role_queue{ $ace->__Value('ObjectId') } = 1;
+        }
+    }
+
+    my ( @objects, @order );
+    if ( $role_global || %role_queue ) {
+        my $collection = RT::Queues->new( $session{'CurrentUser'} );
+        $collection->UnLimit;
+        while ( my $queue = $collection->Next ) {
+            next unless $queue->CurrentUserHasRight('SeeQueue');
+            push @order, $queue->Id;
+            next unless $role_global || $role_queue{ $queue->Id };
+            next if $queue->CurrentUserHasRight('ShowTicket');
+            push @objects, {
+                Id          => $queue->Id,
+                Name        => $queue->Name,
+                Description => $queue->Description,
+                Lifecycle   => $queue->Lifecycle,
+                Partial     => 1,
+            };
+        }
+    }
+
+    RT::Interface::Web::Session::Set(
+        Key   => $cache_key,
+        Value => {
+            lastupdated => Time::HiRes::time(),
+            objects     => \@objects,
+            order       => \@order,
+        },
+    );
+}
+
+return $session{$cache_key};
+</%INIT>

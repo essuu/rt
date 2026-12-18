@@ -53,7 +53,7 @@
     icons_ref => \@icon_links,
 &>
 <& $comp,
-   queues => $session{$cache_key}{objects},
+   queues => $queues,
    Statuses => \@Statuses
 &>
 </&>
@@ -69,6 +69,17 @@ my $cache_key = SetObjectSessionCache(
     CacheNeedsUpdate => RT->System->QueueCacheNeedsUpdate,
     Exclude => $unwanted,
 );
+
+my $queues = $session{$cache_key}{objects} || [];
+
+# With $QueueListShowPartialQueues, also list queues where the user can
+# see only some tickets (through a role), keeping the usual queue order.
+my $partial = $m->comp('/Elements/QueueListPartialQueues');
+if ( my @partial = grep { !exists $unwanted->{ $_->{Name} } } @{ $partial->{objects} || [] } ) {
+    my %item = map { $_->{Id} => $_ } @$queues, @partial;
+    my @ordered = grep {defined} map { delete $item{$_} } @{ $partial->{order} || [] };
+    $queues = [ @ordered, sort { lc $a->{Name} cmp lc $b->{Name} } values %item ];
+}
 
 my @icon_links = ({
     icon_name => 'gear',

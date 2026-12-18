@@ -3456,6 +3456,31 @@ Set(
     ]
 );
 
+=item C<$QueueListShowPartialQueues>
+
+By default, the "Queue list" homepage components (C<QueueList> and
+C<QueueListAllStatuses>) show only the queues where the user has the
+C<ShowTicket> right on the whole queue, and count every ticket in them.
+
+Set C<$QueueListShowPartialQueues> to 1 to also show the queues where the
+user has C<SeeQueue> but can see only some tickets, because C<ShowTicket>
+is granted to a role (such as Requestor, Cc, Owner, AdminCc or a custom
+role) on the queue or globally. For those queues, only the tickets the user
+can see are counted, the queue name is marked with an asterisk, and a note
+below the list explains the mark. The user's Queue list preferences offer
+these queues too, so they can be hidden.
+
+These queues are listed even when the user can't currently see any of
+their tickets. If C<ShowTicket> is granted to a role globally, that means
+every queue where the user has C<SeeQueue> but not C<ShowTicket>.
+
+The counts for these queues are accurate only with C<$UseSQLForACLChecks>
+enabled (the default).
+
+=cut
+
+Set($QueueListShowPartialQueues, 0);
+
 =back
 
 
